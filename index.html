@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0d1117">
+    <link rel="manifest" href="manifest.json">
+    <title>Финансовый хаб</title>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --card: #161b22;
+            --border: #30363d;
+            --accent1: #1f6feb;
+            --accent2: #58a6ff;
+            --text: #ffffff;
+            --text-secondary: #8b949e;
+            --text-muted: #6e7681;
+            --danger: #f85149;
+            --success: #3fb950;
+            --warning: #d2991d;
+            --radius: 16px;
+            --radius-sm: 12px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.6);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .app-container { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .screen {
+            flex: 1; overflow-y: auto;
+            padding: 20px 16px 100px 16px;
+            display: none;
+            flex-direction: column;
+            gap: 16px;
+            scrollbar-width: thin;
+            scrollbar-color: var(--border) transparent;
+        }
+        .screen.active { display: flex; }
+        .screen::-webkit-scrollbar { width: 4px; }
+        .screen::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+        .card {
+            background: var(--card);
+            border-radius: var(--radius);
+            padding: 20px;
+            box-shadow: var(--shadow);
+            border: 1px solid var(--border);
+        }
+        .card-sm { padding: 14px 16px; border-radius: var(--radius-sm); }
+        .balance-big {
+            font-size: 36px;
+            font-weight: 700;
+            margin-top: 8px;
+            color: var(--text);
+            word-break: break-word;
+        }
+        .label {
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+        .row-space {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .accent-text { color: var(--accent2); font-weight: 600; }
+        .muted-text { color: var(--text-muted); font-style: italic; }
+        input, select {
+            background: var(--card);
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            padding: 14px 16px;
+            color: var(--text);
+            font-size: 16px;
+            width: 100%;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        input:focus, select:focus {
+            border-color: var(--accent2);
+            box-shadow: 0 0 0 4px rgba(31, 111, 235, 0.15);
+        }
+        .btn {
+            border: none;
+            border-radius: 12px;
+            padding: 14px 20px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            color: #fff;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, var(--accent1), #1a5dc7);
+            box-shadow: 0 8px 24px rgba(31, 111, 235, 0.3);
+        }
+        .btn-primary:active { transform: scale(0.96); opacity: 0.9; }
+        .btn-outline {
+            background: transparent;
+            border: 2px solid var(--accent2);
+            color: var(--accent2);
+        }
+        .btn-outline:active { background: rgba(88, 166, 255, 0.1); }
+        .btn-sm {
+            padding: 8px 16px;
+            font-size: 14px;
+            border-radius: 8px;
+        }
+        .btn-danger { background: var(--danger); }
+        .btn-icon {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 20px;
+            padding: 8px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn-icon:active { background: rgba(255,255,255,0.1); }
+        .bottom-nav {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            background: var(--card);
+            border-top: 1px solid var(--border);
+            padding: 12px 0 20px 0;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            backdrop-filter: blur(20px);
+            z-index: 10;
+        }
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            color: var(--text-muted);
+            font-size: 12px;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+        .nav-item.active { color: var(--accent2); }
+        .nav-item span:first-child { font-size: 24px; }
+        .list-item {
+            padding: 12px 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .list-item:last-child { border-bottom: none; }
+        .flex-center { display: flex; align-items: center; gap: 12px; }
+        .mini-stat {
+            flex: 1;
+            background: var(--card);
+            border-radius: var(--radius-sm);
+            padding: 16px;
+            text-align: center;
+        }
+        .mini-stat .amount {
+            font-size: 20px;
+            font-weight: 700;
+            margin-top: 6px;
+        }
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            backdrop-filter: blur(6px);
+        }
+        .modal {
+            background: var(--card);
+            border-radius: var(--radius);
+            padding: 24px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .hidden { display: none !important; }
+        .text-success { color: var(--success); }
+        .text-danger { color: var(--danger); }
+        .badge {
+            background: var(--accent1);
+            color: #fff;
+            border-radius: 20px;
+            padding: 4px 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .actions-row { display: flex; gap: 10px; margin-top: 8px; }
+        .month-nav {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            margin-bottom: 8px;
+        }
+        .month-nav .month-title {
+            font-size: 22px;
+            font-weight: 600;
+            min-width: 180px;
+            text-align: center;
+        }
+        .month-nav .arrow-btn {
+            background: var(--card);
+            border: 2px solid var(--border);
+            color: var(--text);
+            border-radius: 50%;
+            width: 44px;
+            height: 44px;
+            font-size: 20px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+        .month-nav .arrow-btn:active { background: var(--accent1); border-color: var(--accent1); }
+        .toast {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--danger);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-weight: 600;
+            z-index: 30;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div id="wallet-screen" class="screen active">
+        <div class="row-space">
+            <h2>💰 Кошелёк</h2>
+            <div style="display:flex; gap:8px;">
+                <button class="btn-icon" id="report-btn" title="Скачать отчёт">📄</button>
+                <button class="btn-icon" id="export-btn" title="Экспорт данных">📤</button>
+            </div>
+        </div>
+
+        <div class="month-nav">
+            <button class="arrow-btn" id="prev-month">◀</button>
+            <div class="month-title" id="current-month-title">Июль 2026</div>
+            <button class="arrow-btn" id="next-month">▶</button>
+        </div>
+
+        <div class="card">
+            <div class="label">Остаток на начало месяца</div>
+            <div class="balance-big" id="start-balance">0 ₽</div>
+        </div>
+
+        <div class="card">
+            <div class="row-space">
+                <span class="label">📈 Доходы</span>
+                <span class="accent-text" id="total-income">0 ₽</span>
+            </div>
+            <div id="income-list"></div>
+            <button class="btn btn-outline btn-sm" id="add-income-btn" style="margin-top:12px;width:100%;">+ Добавить доход</button>
+        </div>
+
+        <div class="card">
+            <div class="row-space">
+                <span class="label">📉 Расходы</span>
+                <span class="accent-text" id="total-expense-computed">0 ₽</span>
+            </div>
+            <div id="expense-list"></div>
+            <button class="btn btn-outline btn-sm" id="add-expense-btn" style="margin-top:12px;width:100%;">+ Добавить расход</button>
+        </div>
+
+        <div class="card">
+            <div class="label">Остаток на конец месяца</div>
+            <input type="number" id="end-balance" placeholder="Введите сумму" step="0.01" inputmode="decimal">
+            <div id="balance-warning" class="muted-text hidden" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="actions-row" style="flex-direction: column; gap: 12px;">
+            <button class="btn btn-primary" id="fix-month-btn">🔒 Зафиксировать месяц</button>
+            <button class="btn btn-outline btn-sm" id="unfix-month-btn" style="display:none;">🔓 Разблокировать месяц</button>
+            <button class="btn btn-outline btn-sm" id="import-btn">📥 Импорт данных</button>
+        </div>
+    </div>
+
+    <div id="stats-screen" class="screen">
+        <h2>📊 Аналитика</h2>
+        <select id="period-select">
+            <option value="year">Год</option>
+            <option value="half">Полгода</option>
+            <option value="quarter">Квартал</option>
+        </select>
+
+        <div id="stats-summary" class="row-space" style="gap:12px;margin-top:8px;">
+            <div class="mini-stat"><div class="label">Доходы</div><div class="amount" id="stats-income">0 ₽</div></div>
+            <div class="mini-stat"><div class="label">Расходы</div><div class="amount" id="stats-expense">0 ₽</div></div>
+            <div class="mini-stat"><div class="label">Баланс</div><div class="amount" id="stats-balance">0 ₽</div></div>
+        </div>
+
+        <div class="card">
+            <div class="label">📈 Динамика по месяцам</div>
+            <div id="chart-placeholder" style="min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);">
+                График появится позже
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">🍩 Куда ушли деньги</div>
+            <div id="pie-placeholder" style="min-height:150px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);">
+                Круговая диаграмма появится позже
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">🏆 Крупнейшие расходы</div>
+            <div id="top-expenses">—</div>
+        </div>
+    </div>
+
+    <div class="bottom-nav">
+        <div class="nav-item active" data-screen="wallet-screen">
+            <span>💰</span> Кошелёк
+        </div>
+        <div class="nav-item" data-screen="stats-screen">
+            <span>📊</span> Аналитика
+        </div>
+    </div>
+</div>
+
+<div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+        <h3 id="modal-title">Добавить доход</h3>
+        <input type="number" id="modal-amount" placeholder="Сумма" step="0.01" inputmode="decimal">
+        <select id="modal-category"></select>
+        <div class="row-space">
+            <button class="btn btn-outline btn-sm" id="modal-cancel">Отмена</button>
+            <button class="btn btn-primary btn-sm" id="modal-save">Сохранить</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<input type="file" id="import-file-input" accept=".json" class="hidden">
+
+<script>
+    // Регистрация Service Worker
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW registration failed', err));
+    }
+
+    (function() {
+        const DB_NAME = 'FinanceHubDB';
+        const DB_VERSION = 1;
+        let db = null;
+
+        function openDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('months')) db.createObjectStore('months', { keyPath: 'id' });
+                    if (!db.objectStoreNames.contains('transactions')) db.createObjectStore('transactions', { keyPath: 'id', autoIncrement: true });
+                    if (!db.objectStoreNames.contains('categories')) {
+                        const catStore = db.createObjectStore('categories', { keyPath: 'id', autoIncrement: true });
+                        catStore.createIndex('type', 'type', { unique: false });
+                    }
+                    if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+                };
+                request.onsuccess = (e) => { db = e.target.result; resolve(db); };
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        function dbPut(storeName, value) {
+            return new Promise((resolve, reject) => {
+                if (!db) return reject('DB not open');
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                const request = store.put(value);
+                request.onsuccess = () => resolve();
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        function dbGetAll(storeName) {
+            return new Promise((resolve, reject) => {
+                if (!db) return reject('DB not open');
+                const tx = db.transaction(storeName, 'readonly');
+                const store = tx.objectStore(storeName);
+                const request = store.getAll();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        function dbGet(storeName, key) {
+            return new Promise((resolve, reject) => {
+                if (!db) return reject('DB not open');
+                const tx = db.transaction(storeName, 'readonly');
+                const store = tx.objectStore(storeName);
+                const request = store.get(key);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        function dbDelete(storeName, key) {
+            return new Promise((resolve, reject) => {
+                if (!db) return reject('DB not open');
+                const tx = db.transaction(storeName, 'readwrite');
+                const store = tx.objectStore(storeName);
+                const request = store.delete(key);
+                request.onsuccess = () => resolve();
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2500);
+        }
+
+        let currentMonthId = '';
+        let currentModalType = 'income';
+
+        function getCurrentMonthId() {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+        }
+
+        function formatMoney(amount) {
+            if (isNaN(amount)) return '0 ₽';
+            return amount.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ₽';
+        }
+
+        function monthIdToDate(monthId) {
+            const [y, m] = monthId.split('-').map(Number);
+            return new Date(y, m-1, 1);
+        }
+
+        function dateToMonthId(date) {
+            return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+        }
+
+        function getPreviousMonthId(monthId) {
+            const d = monthIdToDate(monthId);
+            d.setMonth(d.getMonth() - 1);
+            return dateToMonthId(d);
+        }
+
+        function getNextMonthId(monthId) {
+            const d = monthIdToDate(monthId);
+            d.setMonth(d.getMonth() + 1);
+            return dateToMonthId(d);
+        }
+
+        async function loadMonth(monthId) {
+            if (!db) { showToast('База не готова'); return; }
+            currentMonthId = monthId;
+            const date = monthIdToDate(monthId);
+            document.getElementById('current-month-title').textContent = date.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+
+            let month, transactions;
+            try {
+                month = await dbGet('months', monthId);
+                const allTx = await dbGetAll('transactions');
+                transactions = allTx.filter(tx => tx.monthId === monthId);
+            } catch(e) { showToast('Ошибка чтения'); return; }
+
+            const incomeTotal = transactions.filter(tx => tx.type === 'income').reduce((acc, tx) => acc + tx.amount, 0);
+            const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((acc, tx) => acc + tx.amount, 0);
+
+            let startBalance = 0;
+            if (month) {
+                startBalance = month.startBalance || 0;
+                document.getElementById('end-balance').value = month.endBalance !== null ? month.endBalance : '';
+            } else {
+                const prevMonthId = getPreviousMonthId(monthId);
+                try {
+                    const prevMonth = await dbGet('months', prevMonthId);
+                    if (prevMonth && prevMonth.isFixed) startBalance = prevMonth.endBalance || 0;
+                } catch(e) {}
+                document.getElementById('end-balance').value = '';
+            }
+
+            document.getElementById('start-balance').textContent = formatMoney(startBalance);
+            document.getElementById('total-income').textContent = formatMoney(incomeTotal);
+
+            const endBalanceVal = parseFloat(document.getElementById('end-balance').value) || 0;
+            const computedExpense = startBalance + incomeTotal - endBalanceVal;
+            document.getElementById('total-expense-computed').textContent = formatMoney(computedExpense);
+
+            renderTransactionList('income-list', transactions.filter(tx => tx.type === 'income'), 'income');
+            renderTransactionList('expense-list', transactions.filter(tx => tx.type === 'expense'), 'expense', computedExpense, expenseManual);
+
+            const warningEl = document.getElementById('balance-warning');
+            if (endBalanceVal < 0) {
+                warningEl.textContent = `⚠️ Отрицательный остаток (кредитные средства: ${formatMoney(Math.abs(endBalanceVal))})`;
+                warningEl.classList.remove('hidden');
+            } else {
+                warningEl.classList.add('hidden');
+            }
+
+            const fixed = month && month.isFixed;
+            document.getElementById('end-balance').disabled = fixed;
+            document.getElementById('add-income-btn').disabled = fixed;
+            document.getElementById('add-expense-btn').disabled = fixed;
+
+            const fixBtn = document.getElementById('fix-month-btn');
+            const unfixBtn = document.getElementById('unfix-month-btn');
+            if (fixed) {
+                fixBtn.style.display = 'none';
+                unfixBtn.style.display = 'flex';
+            } else {
+                fixBtn.style.display = 'flex';
+                unfixBtn.style.display = 'none';
+            }
+
+            updateStatsIfNeeded();
+        }
+
+        function renderTransactionList(containerId, transactions, type, computedExpense = 0, manualExpense = 0) {
+            const container = document.getElementById(containerId);
+            container.innerHTML = '';
+            if (type === 'expense') {
+                const unaccounted = computedExpense - manualExpense;
+                if (Math.abs(unaccounted) > 0.001) {
+                    const div = document.createElement('div');
+                    div.className = 'list-item row-space muted-text';
+                    div.innerHTML = `<span>🫥 Неучтённые расходы</span> <span>${formatMoney(unaccounted)}</span>`;
+                    container.appendChild(div);
+                }
+            }
+            transactions.forEach(tx => {
+                const div = document.createElement('div');
+                div.className = 'list-item row-space';
+                div.innerHTML = `<span>${tx.category || 'Без категории'}</span>
+                    <span style="display:flex;align-items:center;gap:8px;">
+                        ${formatMoney(tx.amount)}
+                        <button class="btn-icon delete-tx" data-id="${tx.id}" style="font-size:16px;">🗑️</button>
+                    </span>`;
+                container.appendChild(div);
+            });
+            container.querySelectorAll('.delete-tx').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    const id = Number(btn.dataset.id);
+                    try {
+                        await dbDelete('transactions', id);
+                        await loadMonth(currentMonthId);
+                    } catch(err) { showToast('Ошибка удаления'); }
+                });
+            });
+        }
+
+        async function updateStatsIfNeeded() {
+            if (document.getElementById('stats-screen').classList.contains('active')) await loadStats();
+        }
+
+        async function loadStats() {
+            if (!db) return;
+            const period = document.getElementById('period-select').value;
+            let months;
+            try {
+                months = await getMonthsInPeriod(period);
+            } catch(e) { return; }
+
+            let totalIncome = 0, totalExpense = 0;
+            const topExpenses = [];
+
+            for (const monthId of months) {
+                let month, transactions;
+                try {
+                    month = await dbGet('months', monthId);
+                    const allTx = await dbGetAll('transactions');
+                    transactions = allTx.filter(tx => tx.monthId === monthId);
+                } catch(e) { continue; }
+
+                const income = transactions.filter(tx=>tx.type==='income').reduce((s,tx)=>s+tx.amount,0);
+                const manualExpense = transactions.filter(tx=>tx.type==='expense').reduce((s,tx)=>s+tx.amount,0);
+                const startBal = month ? month.startBalance : 0;
+                const endBal = month ? month.endBalance : null;
+                const computedExpense = startBal + income - (endBal ?? 0);
+                totalIncome += income;
+                totalExpense += computedExpense;
+
+                transactions.filter(tx=>tx.type==='expense').forEach(tx => {
+                    topExpenses.push({amount:tx.amount, category: tx.category || 'Прочее', monthId});
+                });
+            }
+
+            document.getElementById('stats-income').textContent = formatMoney(totalIncome);
+            document.getElementById('stats-expense').textContent = formatMoney(totalExpense);
+            const balance = totalIncome - totalExpense;
+            const balEl = document.getElementById('stats-balance');
+            balEl.textContent = formatMoney(balance);
+            balEl.className = 'amount ' + (balance >= 0 ? 'text-success' : 'text-danger');
+
+            topExpenses.sort((a,b)=>b.amount-a.amount);
+            const top5 = topExpenses.slice(0,5);
+            const topContainer = document.getElementById('top-expenses');
+            if (top5.length === 0) {
+                topContainer.innerHTML = '—';
+            } else {
+                topContainer.innerHTML = top5.map((e,i) =>
+                    `<div class="list-item row-space"><span>${i+1}. ${e.category} (${e.monthId})</span><span>${formatMoney(e.amount)}</span></div>`
+                ).join('');
+            }
+        }
+
+        async function getMonthsInPeriod(period) {
+            const now = new Date();
+            const result = [];
+            let monthsCount = 12;
+            if (period === 'half') monthsCount = 6;
+            if (period === 'quarter') monthsCount = 3;
+
+            for (let i = 0; i < monthsCount; i++) {
+                const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+                result.push(dateToMonthId(d));
+            }
+            return result;
+        }
+
+        async function fixMonth() {
+            if (!db) return;
+            const endBalance = parseFloat(document.getElementById('end-balance').value) || 0;
+            try {
+                let month = await dbGet('months', currentMonthId);
+                const prevMonthId = getPreviousMonthId(currentMonthId);
+                let startBalance = 0;
+                if (month) startBalance = month.startBalance;
+                else {
+                    const prev = await dbGet('months', prevMonthId);
+                    if (prev && prev.isFixed) startBalance = prev.endBalance || 0;
+                }
+
+                await dbPut('months', {
+                    id: currentMonthId,
+                    startBalance: startBalance,
+                    endBalance: endBalance,
+                    isFixed: true
+                });
+
+                if (endBalance < 0) {
+                    const nextMonthId = getNextMonthId(currentMonthId);
+                    let nextMonth = await dbGet('months', nextMonthId);
+                    if (!nextMonth) nextMonth = { id: nextMonthId, startBalance: 0, endBalance: null, isFixed: false };
+                    nextMonth.startBalance = endBalance;
+                    await dbPut('months', nextMonth);
+                }
+
+                await loadMonth(currentMonthId);
+            } catch(e) { showToast('Ошибка фиксации'); }
+        }
+
+        async function unfixMonth() {
+            if (!db) return;
+            try {
+                let month = await dbGet('months', currentMonthId);
+                if (month && month.isFixed) {
+                    month.isFixed = false;
+                    await dbPut('months', month);
+
+                    if (month.endBalance < 0) {
+                        const nextMonthId = getNextMonthId(currentMonthId);
+                        const nextMonth = await dbGet('months', nextMonthId);
+                        if (nextMonth && nextMonth.startBalance === month.endBalance && !nextMonth.isFixed) {
+                            nextMonth.startBalance = 0;
+                            await dbPut('months', nextMonth);
+                        }
+                    }
+                }
+                await loadMonth(currentMonthId);
+            } catch(e) { showToast('Ошибка разблокировки'); }
+        }
+
+        async function exportData() {
+            if (!db) return;
+            try {
+                const data = {
+                    months: await dbGetAll('months'),
+                    transactions: await dbGetAll('transactions'),
+                    categories: await dbGetAll('categories'),
+                    settings: await dbGetAll('settings')
+                };
+                const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `finance_backup_${new Date().toISOString().split('T')[0]}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+            } catch(e) { showToast('Ошибка экспорта'); }
+        }
+
+        async function generateReport() {
+            if (!db) return;
+            try {
+                const monthId = currentMonthId;
+                const date = monthIdToDate(monthId);
+                const monthName = date.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+                const month = await dbGet('months', monthId);
+                const allTx = await dbGetAll('transactions');
+                const transactions = allTx.filter(tx => tx.monthId === monthId);
+
+                const incomeTotal = transactions.filter(tx => tx.type === 'income').reduce((s,tx)=>s+tx.amount, 0);
+                const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((s,tx)=>s+tx.amount, 0);
+                const startBalance = month ? month.startBalance : 0;
+                const endBalance = month ? month.endBalance : 0;
+                const computedExpense = startBalance + incomeTotal - endBalance;
+                const unaccounted = computedExpense - expenseManual;
+
+                let report = `Финансовый отчёт за ${monthName}\n`;
+                report += `=================================\n`;
+                report += `Остаток на начало: ${formatMoney(startBalance)}\n`;
+                report += `Доходы (всего: ${formatMoney(incomeTotal)}):\n`;
+                transactions.filter(tx=>tx.type==='income').forEach(tx => {
+                    report += `  - ${tx.category || 'Без категории'}: ${formatMoney(tx.amount)}\n`;
+                });
+                report += `Расходы (всего вычислено: ${formatMoney(computedExpense)}):\n`;
+                transactions.filter(tx=>tx.type==='expense').forEach(tx => {
+                    report += `  - ${tx.category || 'Без категории'}: ${formatMoney(tx.amount)}\n`;
+                });
+                if (Math.abs(unaccounted) > 0.001) {
+                    report += `  - Неучтённые расходы: ${formatMoney(unaccounted)}\n`;
+                }
+                report += `Остаток на конец: ${formatMoney(endBalance)}\n`;
+                report += `Зафиксирован: ${month && month.isFixed ? 'Да' : 'Нет'}\n`;
+                report += `Дата создания отчёта: ${new Date().toLocaleString('ru-RU')}\n`;
+
+                const blob = new Blob([report], {type: 'text/plain'});
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `report_${monthId}.txt`;
+                a.click();
+                URL.revokeObjectURL(url);
+            } catch(e) { showToast('Ошибка создания отчёта'); }
+        }
+
+        async function importData(file) {
+            if (!db) return;
+            try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                const tx = db.transaction(['months','transactions','categories','settings'], 'readwrite');
+                await Promise.all(
+                    ['months','transactions','categories','settings'].map(storeName => {
+                        return new Promise((resolve, reject) => {
+                            const store = tx.objectStore(storeName);
+                            store.clear().onsuccess = () => {
+                                for (const item of data[storeName] || []) store.put(item);
+                                resolve();
+                            };
+                            store.clear().onerror = (e) => reject(e);
+                        });
+                    })
+                );
+                await new Promise(r => tx.oncomplete = r);
+                await loadMonth(currentMonthId);
+                showToast('Импорт выполнен!');
+            } catch(e) { showToast('Ошибка импорта: ' + e.message); }
+        }
+
+        async function ensureDefaultCategories() {
+            if (!db) return;
+            try {
+                const cats = await dbGetAll('categories');
+                if (cats.length === 0) {
+                    await dbPut('categories', { name: 'Работа', type: 'income' });
+                    await dbPut('categories', { name: 'Фриланс', type: 'income' });
+                    await dbPut('categories', { name: 'Продукты', type: 'expense' });
+                    await dbPut('categories', { name: 'Транспорт', type: 'expense' });
+                    await dbPut('categories', { name: 'Развлечения', type: 'expense' });
+                }
+            } catch(e) {}
+        }
+
+        async function openModal(type) {
+            currentModalType = type;
+            document.getElementById('modal-title').textContent = type === 'income' ? 'Добавить доход' : 'Добавить расход';
+            document.getElementById('modal-amount').value = '';
+            const catSelect = document.getElementById('modal-category');
+            catSelect.innerHTML = '';
+            try {
+                const cats = (await dbGetAll('categories')).filter(c => c.type === type);
+                cats.forEach(c => {
+                    const opt = document.createElement('option');
+                    opt.value = c.name;
+                    opt.textContent = c.name;
+                    catSelect.appendChild(opt);
+                });
+            } catch(e) {}
+            document.getElementById('modal-overlay').classList.remove('hidden');
+        }
+
+        async function saveModalTransaction() {
+            const amount = parseFloat(document.getElementById('modal-amount').value);
+            if (isNaN(amount) || amount <= 0) return;
+            const category = document.getElementById('modal-category').value;
+            try {
+                await dbPut('transactions', {
+                    monthId: currentMonthId,
+                    type: currentModalType,
+                    amount: amount,
+                    category: category
+                });
+                document.getElementById('modal-overlay').classList.add('hidden');
+                await loadMonth(currentMonthId);
+            } catch(e) { showToast('Ошибка сохранения'); }
+        }
+
+        async function initApp() {
+            document.querySelectorAll('.nav-item').forEach(item => {
+                item.addEventListener('click', async () => {
+                    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+                    item.classList.add('active');
+                    const screenId = item.dataset.screen;
+                    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+                    document.getElementById(screenId).classList.add('active');
+                    if (screenId === 'stats-screen') await loadStats();
+                });
+            });
+
+            document.getElementById('prev-month').addEventListener('click', async () => {
+                currentMonthId = getPreviousMonthId(currentMonthId);
+                await loadMonth(currentMonthId);
+            });
+            document.getElementById('next-month').addEventListener('click', async () => {
+                currentMonthId = getNextMonthId(currentMonthId);
+                await loadMonth(currentMonthId);
+            });
+
+            document.getElementById('end-balance').addEventListener('input', async () => {
+                await loadMonth(currentMonthId);
+            });
+
+            document.getElementById('add-income-btn').addEventListener('click', () => openModal('income'));
+            document.getElementById('add-expense-btn').addEventListener('click', () => openModal('expense'));
+            document.getElementById('fix-month-btn').addEventListener('click', fixMonth);
+            document.getElementById('unfix-month-btn').addEventListener('click', unfixMonth);
+            document.getElementById('export-btn').addEventListener('click', exportData);
+            document.getElementById('report-btn').addEventListener('click', generateReport);
+            document.getElementById('import-btn').addEventListener('click', () => {
+                document.getElementById('import-file-input').click();
+            });
+            document.getElementById('import-file-input').addEventListener('change', (e) => {
+                if (e.target.files.length > 0) {
+                    importData(e.target.files[0]);
+                    e.target.value = '';
+                }
+            });
+
+            document.getElementById('modal-save').addEventListener('click', saveModalTransaction);
+            document.getElementById('modal-cancel').addEventListener('click', () => {
+                document.getElementById('modal-overlay').classList.add('hidden');
+            });
+            document.getElementById('modal-overlay').addEventListener('click', (e) => {
+                if (e.target === document.getElementById('modal-overlay')) document.getElementById('modal-overlay').classList.add('hidden');
+            });
+
+            document.getElementById('period-select').addEventListener('change', loadStats);
+
+            try {
+                await openDB();
+                await ensureDefaultCategories();
+
+                if (navigator.storage && navigator.storage.persist) {
+                    const persisted = await navigator.storage.persisted();
+                    if (!persisted) await navigator.storage.persist();
+                }
+
+                currentMonthId = getCurrentMonthId();
+                await loadMonth(currentMonthId);
+            } catch(e) {
+                showToast('Хранилище недоступно. Данные не сохранятся.');
+                document.getElementById('start-balance').textContent = '0 ₽';
+                document.getElementById('total-income').textContent = '0 ₽';
+                document.getElementById('total-expense-computed').textContent = '0 ₽';
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    })();
+</script>
+</body>
+</html>
