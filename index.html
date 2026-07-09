@@ -298,6 +298,11 @@
             border-color: var(--accent1);
             color: #fff;
         }
+        .info-text {
+            color: var(--text-muted);
+            font-size: 13px;
+            margin-top: 4px;
+        }
     </style>
 </head>
 <body>
@@ -336,8 +341,9 @@
         <div class="card">
             <div class="row-space">
                 <span class="label">📉 Расходы</span>
-                <span class="accent-text" id="total-expense-computed">0 ₽</span>
+                <span class="accent-text" id="total-expense-label">0 ₽</span>
             </div>
+            <div class="info-text" id="expense-mode-info"></div>
             <div id="expense-list"></div>
             <button class="btn btn-outline btn-sm" id="add-expense-btn" style="margin-top:12px;width:100%;">+ Добавить расход</button>
         </div>
@@ -443,18 +449,19 @@
 <input type="file" id="import-file-input" accept=".json" class="hidden">
 
 <script>
-if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').then(reg => {
-        reg.update(); // Принудительно проверяем обновление
-    }).catch(err => console.warn('SW registration failed', err));
-}
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').then(reg => {
+            reg.update();
+        }).catch(err => console.warn('SW registration failed', err));
+    }
+
     (function() {
         const DB_NAME = 'FinanceHubDB';
-        const DB_VERSION = 1;
+        const DB_VERSION = 2; // Увеличил версию из-за нового индекса
         let db = null;
         let currentMonthId = '';
         let currentModalType = 'income';
-        let isInternalUpdate = false; // флаг для предотвращения рекурсии
+        let isInternalUpdate = false;
 
         function openDB() {
             return new Promise((resolve, reject) => {
@@ -462,7 +469,10 @@ if ('serviceWorker' in navigator) {
                 request.onupgradeneeded = (e) => {
                     const db = e.target.result;
                     if (!db.objectStoreNames.contains('months')) db.createObjectStore('months', { keyPath: 'id' });
-                    if (!db.objectStoreNames.contains('transactions')) db.createObjectStore('transactions', { keyPath: 'id', autoIncrement: true });
+                    if (!db.objectStoreNames.contains('transactions')) {
+                        const txStore = db.createObjectStore('transactions', { keyPath: 'id', autoIncrement: true });
+                        txStore.createIndex('monthId', 'monthId', { unique: false });
+                    }
                     if (!db.objectStoreNames.contains('categories')) {
                         const catStore = db.createObjectStore('categories', { keyPath: 'id', autoIncrement: true });
                         catStore.createIndex('type', 'type', { unique: false });
@@ -491,6 +501,19 @@ if ('serviceWorker' in navigator) {
                 const tx = db.transaction(storeName, 'readonly');
                 const store = tx.objectStore(storeName);
                 const request = store.getAll();
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = (e) => reject(e.target.error);
+            });
+        }
+
+        // Получение транзакций по monthId через индекс
+        function dbGetTransactionsByMonth(monthId) {
+            return new Promise((resolve, reject) => {
+                if (!db) return reject('DB not open');
+                const tx = db.transaction('transactions', 'readonly');
+                const store = tx.objectStore('transactions');
+                const index = store.index('monthId');
+                const request = index.getAll(monthId);
                 request.onsuccess = () => resolve(request.result);
                 request.onerror = (e) => reject(e.target.error);
             });
@@ -531,7 +554,7 @@ if ('serviceWorker' in navigator) {
         }
 
         function formatMoney(amount) {
-            if (isNaN(amount)) return '0 ₽';
+            if (isNaN(amount) || amount === null || amount === undefined) return '0 ₽';
             return amount.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ₽';
         }
 
@@ -565,9 +588,11 @@ if ('serviceWorker' in navigator) {
             let month, transactions;
             try {
                 month = await dbGet('months', monthId);
-                const allTx = await dbGetAll('transactions');
-                transactions = allTx.filter(tx => tx.monthId === monthId);
-            } catch(e) { showToast('Ошибка чтения'); return; }
+                transactions = await dbGetTransactionsByMonth(monthId);
+            } catch(e) {
+                showToast('Ошибка чтения');
+                return;
+            }
 
             const incomeTotal = transactions.filter(tx => tx.type === 'income').reduce((acc, tx) => acc + tx.amount, 0);
             const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((acc, tx) => acc + tx.amount, 0);
@@ -582,7 +607,9 @@ if ('serviceWorker' in navigator) {
                 const prevMonthId = getPreviousMonthId(monthId);
                 try {
                     const prevMonth = await dbGet('months', prevMonthId);
-                    if (prevMonth && prevMonth.isFixed) startBalance = prevMonth.endBalance || 0;
+                    if (prevMonth && prevMonth.isFixed) {
+                        startBalance = prevMonth.endBalance || 0;
+                    }
                 } catch(e) {}
                 if (!skipEndBalance) {
                     document.getElementById('end-balance').value = '';
@@ -592,16 +619,33 @@ if ('serviceWorker' in navigator) {
             document.getElementById('start-balance').textContent = formatMoney(startBalance);
             document.getElementById('total-income').textContent = formatMoney(incomeTotal);
 
-            const endBalanceVal = parseFloat(document.getElementById('end-balance').value) || 0;
-            const computedExpense = startBalance + incomeTotal - endBalanceVal;
-            document.getElementById('total-expense-computed').textContent = formatMoney(computedExpense);
+            const endBalanceInput = document.getElementById('end-balance');
+            const endBalanceRaw = endBalanceInput.value;
+            const hasEndBalance = endBalanceRaw !== '' && endBalanceRaw !== null && !isNaN(parseFloat(endBalanceRaw));
+
+            let computedExpense;
+            let expenseMode = '';
+
+            if (hasEndBalance || (month && month.isFixed)) {
+                // Режим формулы: Расход = ОстНач + Доход - ОстКон
+                const endBalanceVal = hasEndBalance ? parseFloat(endBalanceRaw) : (month ? month.endBalance : 0);
+                computedExpense = startBalance + incomeTotal - endBalanceVal;
+                expenseMode = '🧮 По формуле остатков';
+            } else {
+                // Режим ручного ввода: расходы = сумма внесённых транзакций
+                computedExpense = expenseManual;
+                expenseMode = '📝 Сумма внесённых расходов';
+            }
+
+            document.getElementById('total-expense-label').textContent = formatMoney(computedExpense);
+            document.getElementById('expense-mode-info').textContent = expenseMode;
 
             renderTransactionList('income-list', transactions.filter(tx => tx.type === 'income'), 'income');
-            renderTransactionList('expense-list', transactions.filter(tx => tx.type === 'expense'), 'expense', computedExpense, expenseManual);
+            renderTransactionList('expense-list', transactions.filter(tx => tx.type === 'expense'), 'expense', computedExpense, expenseManual, hasEndBalance || (month && month.isFixed));
 
             const warningEl = document.getElementById('balance-warning');
-            if (endBalanceVal < 0) {
-                warningEl.textContent = `⚠️ Отрицательный остаток (кредитные средства: ${formatMoney(Math.abs(endBalanceVal))})`;
+            if (hasEndBalance && parseFloat(endBalanceRaw) < 0) {
+                warningEl.textContent = `⚠️ Отрицательный остаток (кредитные средства: ${formatMoney(Math.abs(parseFloat(endBalanceRaw)))})`;
                 warningEl.classList.remove('hidden');
             } else {
                 warningEl.classList.add('hidden');
@@ -625,7 +669,6 @@ if ('serviceWorker' in navigator) {
             updateStatsIfNeeded();
         }
 
-        // Обновление только вычислений (без перезаписи поля ввода)
         async function refreshCalculations() {
             if (!db || isInternalUpdate) return;
             isInternalUpdate = true;
@@ -634,25 +677,38 @@ if ('serviceWorker' in navigator) {
             let month, transactions;
             try {
                 month = await dbGet('months', monthId);
-                const allTx = await dbGetAll('transactions');
-                transactions = allTx.filter(tx => tx.monthId === monthId);
+                transactions = await dbGetTransactionsByMonth(monthId);
             } catch(e) { isInternalUpdate = false; return; }
 
             const incomeTotal = transactions.filter(tx => tx.type === 'income').reduce((acc, tx) => acc + tx.amount, 0);
             const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((acc, tx) => acc + tx.amount, 0);
             const startBalance = month ? month.startBalance : 0;
-            const endBalanceVal = parseFloat(document.getElementById('end-balance').value) || 0;
-            const computedExpense = startBalance + incomeTotal - endBalanceVal;
+
+            const endBalanceRaw = document.getElementById('end-balance').value;
+            const hasEndBalance = endBalanceRaw !== '' && !isNaN(parseFloat(endBalanceRaw));
+
+            let computedExpense;
+            let expenseMode = '';
+
+            if (hasEndBalance || (month && month.isFixed)) {
+                const endBalanceVal = hasEndBalance ? parseFloat(endBalanceRaw) : (month ? month.endBalance : 0);
+                computedExpense = startBalance + incomeTotal - endBalanceVal;
+                expenseMode = '🧮 По формуле остатков';
+            } else {
+                computedExpense = expenseManual;
+                expenseMode = '📝 Сумма внесённых расходов';
+            }
 
             document.getElementById('total-income').textContent = formatMoney(incomeTotal);
-            document.getElementById('total-expense-computed').textContent = formatMoney(computedExpense);
+            document.getElementById('total-expense-label').textContent = formatMoney(computedExpense);
+            document.getElementById('expense-mode-info').textContent = expenseMode;
 
             renderTransactionList('income-list', transactions.filter(tx => tx.type === 'income'), 'income');
-            renderTransactionList('expense-list', transactions.filter(tx => tx.type === 'expense'), 'expense', computedExpense, expenseManual);
+            renderTransactionList('expense-list', transactions.filter(tx => tx.type === 'expense'), 'expense', computedExpense, expenseManual, hasEndBalance || (month && month.isFixed));
 
             const warningEl = document.getElementById('balance-warning');
-            if (endBalanceVal < 0) {
-                warningEl.textContent = `⚠️ Отрицательный остаток (кредитные средства: ${formatMoney(Math.abs(endBalanceVal))})`;
+            if (hasEndBalance && parseFloat(endBalanceRaw) < 0) {
+                warningEl.textContent = `⚠️ Отрицательный остаток (кредитные средства: ${formatMoney(Math.abs(parseFloat(endBalanceRaw)))})`;
                 warningEl.classList.remove('hidden');
             } else {
                 warningEl.classList.add('hidden');
@@ -661,10 +717,10 @@ if ('serviceWorker' in navigator) {
             isInternalUpdate = false;
         }
 
-        function renderTransactionList(containerId, transactions, type, computedExpense = 0, manualExpense = 0) {
+        function renderTransactionList(containerId, transactions, type, computedExpense = 0, manualExpense = 0, isFormulaMode = false) {
             const container = document.getElementById(containerId);
             container.innerHTML = '';
-            if (type === 'expense') {
+            if (type === 'expense' && isFormulaMode) {
                 const unaccounted = computedExpense - manualExpense;
                 if (Math.abs(unaccounted) > 0.001) {
                     const div = document.createElement('div');
@@ -712,19 +768,26 @@ if ('serviceWorker' in navigator) {
                 let month, transactions;
                 try {
                     month = await dbGet('months', monthId);
-                    const allTx = await dbGetAll('transactions');
-                    transactions = allTx.filter(tx => tx.monthId === monthId);
+                    transactions = await dbGetTransactionsByMonth(monthId);
                 } catch(e) { continue; }
 
-                const income = transactions.filter(tx=>tx.type==='income').reduce((s,tx)=>s+tx.amount,0);
+                const income = transactions.filter(tx => tx.type === 'income').reduce((s,tx) => s+tx.amount, 0);
+                const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((s,tx) => s+tx.amount, 0);
                 const startBal = month ? month.startBalance : 0;
                 const endBal = month ? month.endBalance : null;
-                const computedExpense = startBal + income - (endBal ?? 0);
+
+                let computedExpense;
+                if (endBal !== null && endBal !== undefined) {
+                    computedExpense = startBal + income - endBal;
+                } else {
+                    computedExpense = expenseManual;
+                }
+
                 totalIncome += income;
                 totalExpense += computedExpense;
 
-                transactions.filter(tx=>tx.type==='expense').forEach(tx => {
-                    topExpenses.push({amount:tx.amount, category: tx.category || 'Прочее', monthId});
+                transactions.filter(tx => tx.type === 'expense').forEach(tx => {
+                    topExpenses.push({amount: tx.amount, category: tx.category || 'Прочее', monthId});
                 });
             }
 
@@ -735,8 +798,8 @@ if ('serviceWorker' in navigator) {
             balEl.textContent = formatMoney(balance);
             balEl.className = 'amount ' + (balance >= 0 ? 'text-success' : 'text-danger');
 
-            topExpenses.sort((a,b)=>b.amount-a.amount);
-            const top5 = topExpenses.slice(0,5);
+            topExpenses.sort((a,b) => b.amount - a.amount);
+            const top5 = topExpenses.slice(0, 5);
             const topContainer = document.getElementById('top-expenses');
             if (top5.length === 0) {
                 topContainer.innerHTML = '—';
@@ -838,14 +901,19 @@ if ('serviceWorker' in navigator) {
                 const date = monthIdToDate(monthId);
                 const monthName = date.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
                 const month = await dbGet('months', monthId);
-                const allTx = await dbGetAll('transactions');
-                const transactions = allTx.filter(tx => tx.monthId === monthId);
+                const transactions = await dbGetTransactionsByMonth(monthId);
 
                 const incomeTotal = transactions.filter(tx => tx.type === 'income').reduce((s,tx)=>s+tx.amount, 0);
                 const expenseManual = transactions.filter(tx => tx.type === 'expense').reduce((s,tx)=>s+tx.amount, 0);
                 const startBalance = month ? month.startBalance : 0;
-                const endBalance = month ? month.endBalance : 0;
-                const computedExpense = startBalance + incomeTotal - endBalance;
+                const endBalance = month ? month.endBalance : null;
+
+                let computedExpense;
+                if (endBalance !== null && endBalance !== undefined) {
+                    computedExpense = startBalance + incomeTotal - endBalance;
+                } else {
+                    computedExpense = expenseManual;
+                }
                 const unaccounted = computedExpense - expenseManual;
 
                 let report = `Финансовый отчёт за ${monthName}\n`;
@@ -855,14 +923,14 @@ if ('serviceWorker' in navigator) {
                 transactions.filter(tx=>tx.type==='income').forEach(tx => {
                     report += `  - ${tx.category || 'Без категории'}: ${formatMoney(tx.amount)}\n`;
                 });
-                report += `Расходы (всего вычислено: ${formatMoney(computedExpense)}):\n`;
+                report += `Расходы (всего: ${formatMoney(computedExpense)}):\n`;
                 transactions.filter(tx=>tx.type==='expense').forEach(tx => {
                     report += `  - ${tx.category || 'Без категории'}: ${formatMoney(tx.amount)}\n`;
                 });
                 if (Math.abs(unaccounted) > 0.001) {
                     report += `  - Неучтённые расходы: ${formatMoney(unaccounted)}\n`;
                 }
-                report += `Остаток на конец: ${formatMoney(endBalance)}\n`;
+                report += `Остаток на конец: ${endBalance !== null ? formatMoney(endBalance) : 'не указан'}\n`;
                 report += `Зафиксирован: ${month && month.isFixed ? 'Да' : 'Нет'}\n`;
                 report += `Дата создания отчёта: ${new Date().toLocaleString('ru-RU')}\n`;
 
@@ -914,7 +982,6 @@ if ('serviceWorker' in navigator) {
             } catch(e) {}
         }
 
-        // ========== Управление категориями ==========
         async function openCategoriesModal() {
             document.getElementById('categories-overlay').classList.remove('hidden');
             await renderCategoryLists();
@@ -1023,7 +1090,6 @@ if ('serviceWorker' in navigator) {
                 await loadMonth(currentMonthId);
             });
 
-            // Исправленная обработка ввода остатка на конец
             document.getElementById('end-balance').addEventListener('input', async () => {
                 await refreshCalculations();
             });
@@ -1045,7 +1111,6 @@ if ('serviceWorker' in navigator) {
                 }
             });
 
-            // Модалка транзакции
             document.getElementById('modal-save').addEventListener('click', saveModalTransaction);
             document.getElementById('modal-cancel').addEventListener('click', () => {
                 document.getElementById('modal-overlay').classList.add('hidden');
@@ -1054,7 +1119,6 @@ if ('serviceWorker' in navigator) {
                 if (e.target === document.getElementById('modal-overlay')) document.getElementById('modal-overlay').classList.add('hidden');
             });
 
-            // Модалка категорий
             document.getElementById('categories-close').addEventListener('click', () => {
                 document.getElementById('categories-overlay').classList.add('hidden');
             });
@@ -1064,7 +1128,6 @@ if ('serviceWorker' in navigator) {
             document.getElementById('add-income-cat-btn').addEventListener('click', () => addCategory('income'));
             document.getElementById('add-expense-cat-btn').addEventListener('click', () => addCategory('expense'));
 
-            // Табы в модалке категорий
             document.querySelectorAll('#categories-overlay .tab').forEach(tab => {
                 tab.addEventListener('click', () => {
                     document.querySelectorAll('#categories-overlay .tab').forEach(t => t.classList.remove('active'));
@@ -1092,7 +1155,7 @@ if ('serviceWorker' in navigator) {
                 showToast('Хранилище недоступно. Данные не сохранятся.');
                 document.getElementById('start-balance').textContent = '0 ₽';
                 document.getElementById('total-income').textContent = '0 ₽';
-                document.getElementById('total-expense-computed').textContent = '0 ₽';
+                document.getElementById('total-expense-label').textContent = '0 ₽';
             }
         }
 
